@@ -45,7 +45,7 @@ document.getElementById('pw').addEventListener('keydown',e=>{if(e.key==='Enter')
 <header><p class="lbl">Quero ouvir em:</p>
 <div class="seg"><button id="bpt" class="on">🇧🇷 Português</button><button id="ben">🇺🇸 English</button></div></header>
 <div id="log"></div><div id="live"></div>
-<footer><button id="mic">🎤 Começar a ouvir</button><div id="dbg" style="font:11px ui-monospace,monospace;color:#8b919c;white-space:pre;text-align:center"></div><div id="st">Use fones. Ao começar você deve ouvir “Pronto”. · versão 6</div></footer>
+<footer><button id="mic">🎤 Começar a ouvir</button><div id="dbg" style="font:11px ui-monospace,monospace;color:#8b919c;white-space:pre;text-align:center"></div><div id="st">Use fones. Ao começar você deve ouvir “Pronto”. · versão 7</div></footer>
 <script>
 const $=id=>document.getElementById(id);
 let target=localStorage.getItem('tgt')||'pt',want=false,rec=null,gen=0;
@@ -102,12 +102,17 @@ function begin(){
   const my=++gen;let used=[],timer=null,last=[];
   rec=new SR();rec.lang=RL[other()];rec.continuous=true;rec.interimResults=true;
   // parte de cada resultado que ainda não foi traduzida
-  const fresh=()=>last.map((t,i)=>t.slice((used[i]||'').length)).join(' ').trim();
+  // o iPhone às vezes acumula o texto e às vezes recomeça do zero depois de uma pausa: só descarta o começo se for o mesmo
+  const words=t=>(t||'').trim().split(/\s+/).filter(Boolean),norm=w=>w.toLowerCase().replace(/[^\p{L}\p{N}]/gu,'');
+  const novo=(t,u)=>{const a=words(t),b=words(u);let n=0;while(n<a.length&&n<b.length&&norm(a[n])===norm(b[n]))n++;
+    return (b.length&&n*2>=b.length?a.slice(b.length):a).join(' ')};
+  const fresh=()=>last.map((t,i)=>novo(t,used[i])).join(' ').trim();
   const close=()=>{clearTimeout(timer);const t=fresh();used=last.slice();$('live').textContent='';if(t){dbg('frase captada');handle(t)}};
   rec.onstart=()=>dbg('mic abriu');rec.onaudiostart=()=>dbg('mic recebendo som');
   rec.onresult=e=>{
     if(my!==gen)return;
     last=[];for(let i=0;i<e.results.length;i++)last.push(e.results[i][0].transcript);
+    const fim=(talking?'(na voz) ':'')+'texto: '+last.join(' ').slice(-28);if(hist.length&&hist[hist.length-1].includes('texto: '))hist.pop();dbg(fim);
     if(talking){used=last.slice();return} // não traduz a própria voz do tradutor
     const t=fresh();if(!t)return;
     $('live').textContent=t;clearTimeout(timer);
