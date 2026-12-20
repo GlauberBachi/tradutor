@@ -48,16 +48,23 @@ document.getElementById('pw').addEventListener('keydown',e=>{if(e.key==='Enter')
 <footer><button id="mic">🎤 Começar a ouvir</button><div id="st">Use fones. Sua fala no idioma escolhido não é traduzida.</div></footer>
 <script>
 const $=id=>document.getElementById(id);
-let target=localStorage.getItem('tgt')||'pt',want=false,rec=null,stableT=null,lastInterim='',gen=0;
+let target=localStorage.getItem('tgt')||'pt',want=false,rec=null,stableT=null,gen=0;
 const other=()=>target==='pt'?'en':'pt';
 const RL={pt:'pt-BR',en:'en-US'};
 function setTarget(t){target=t;$('bpt').classList.toggle('on',t==='pt');$('ben').classList.toggle('on',t==='en');localStorage.setItem('tgt',t);if(want){restart()}}
 setTarget(target);$('bpt').onclick=()=>setTarget('pt');$('ben').onclick=()=>setTarget('en');
 const st=s=>$('st').textContent=s;
 
+// no iPhone o microfone e a voz não funcionam juntos: pausa a escuta enquanto fala
+let talking=0;
 function speak(text,lang){
   const u=new SpeechSynthesisUtterance(text);u.lang=RL[lang];u.rate=1.1;
   const v=speechSynthesis.getVoices().find(v=>v.lang.replace('_','-')===RL[lang]);if(v)u.voice=v;
+  let done=false,guard=null;
+  const end=()=>{if(done)return;done=true;clearTimeout(guard);if(--talking===0&&want)restart()};
+  u.onend=end;u.onerror=end;
+  if(talking++===0){gen++;clearTimeout(stableT);$('live').textContent='';try{rec&&rec.abort()}catch(e){}}
+  guard=setTimeout(end,4000+text.length*120*talking); // o iOS às vezes não avisa que terminou
   speechSynthesis.speak(u);
 }
 // tradução: endpoint público do Google (sem chave); detecta o idioma de origem
@@ -83,32 +90,38 @@ async function handle(text){
 }
 
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+let beat=0;
 function begin(){
-  if(!want)return;
-  const my=++gen;rec=new SR();rec.lang=RL[other()];rec.continuous=true;rec.interimResults=true;
+  if(!want||talking)return;
+  clearTimeout(beginT);
+  const my=++gen;let closed=false,text='';beat=Date.now();
+  try{rec&&rec.abort()}catch(e){}
+  rec=new SR();rec.lang=RL[other()];rec.continuous=true;rec.interimResults=true;
+  // fecha a frase uma única vez e encerra esta sessão; o onend abre a próxima
+  const close=()=>{if(my!==gen||closed||!text)return;closed=true;clearTimeout(stableT);$('live').textContent='';
+    handle(text);try{rec.stop()}catch(e){}later(1500)};
   rec.onresult=e=>{
-    let interim='';
-    for(let i=e.resultIndex;i<e.results.length;i++){
-      const r=e.results[i];
-      if(r.isFinal){clearTimeout(stableT);lastInterim='';$('live').textContent='';handle(r[0].transcript)}
-      else interim+=r[0].transcript;
-    }
-    if(interim){
-      $('live').textContent=interim;
-      if(interim!==lastInterim){lastInterim=interim;clearTimeout(stableT);
-        // fala parou por ~0,8 s: fecha a frase sem esperar o reconhecedor
-        stableT=setTimeout(()=>{if(my!==gen)return;const t=lastInterim;lastInterim='';$('live').textContent='';handle(t);try{rec.abort()}catch(e){}},800)}
-    }
+    if(my!==gen||closed)return;beat=Date.now();
+    let all='',final=false;
+    for(let i=0;i<e.results.length;i++){all+=e.results[i][0].transcript;final=e.results[i].isFinal}
+    if(all!==text){text=all;$('live').textContent=all;clearTimeout(stableT);stableT=setTimeout(close,900)}
+    if(final)close();
   };
-  rec.onerror=e=>{if(e.error==='not-allowed'||e.error==='service-not-allowed'){want=false;ui();st('Permita o microfone e o reconhecimento de voz nos Ajustes do iPhone.')}};
-  rec.onend=()=>{if(want&&my===gen)setTimeout(begin,150)};
-  try{rec.start()}catch(e){}
+  rec.onerror=e=>{if(my!==gen)return;
+    if(e.error==='not-allowed'||e.error==='service-not-allowed'){want=false;ui();st('Permita o microfone e o reconhecimento de voz nos Ajustes do iPhone.')}
+    else if(e.error!=='no-speech'&&e.error!=='aborted')st('Erro de voz: '+e.error)};
+  rec.onend=()=>{if(my!==gen)return;close();later(250)};
+  try{rec.start()}catch(e){st('Erro ao abrir o microfone: '+e.name);later(800)}
 }
-function restart(){gen++;try{rec&&rec.abort()}catch(e){}setTimeout(begin,200)}
+let beginT=null;
+function later(ms){clearTimeout(beginT);beginT=setTimeout(begin,ms)}
+function restart(){gen++;clearTimeout(stableT);$('live').textContent='';try{rec&&rec.abort()}catch(e){}later(300)}
+// se o reconhecedor travar calado, abre de novo
+setInterval(()=>{if(want&&!talking&&Date.now()-beat>10000)restart()},2000);
 function ui(){$('mic').classList.toggle('on',want);$('mic').textContent=want?'⏹ Ouvindo… (toque para parar)':'🎤 Começar a ouvir'}
 $('mic').onclick=()=>{
   if(!SR){st('Este navegador não tem reconhecimento de voz. Use o Safari.');return}
-  if(want){want=false;gen++;try{rec.abort()}catch(e){}ui();return}
+  if(want){want=false;gen++;talking=0;clearTimeout(stableT);$('live').textContent='';speechSynthesis.cancel();try{rec.abort()}catch(e){}ui();return}
   want=true;ui();speechSynthesis.speak(new SpeechSynthesisUtterance(''));begin();
 };
 </script>
