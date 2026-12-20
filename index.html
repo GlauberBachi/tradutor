@@ -45,7 +45,7 @@ document.getElementById('pw').addEventListener('keydown',e=>{if(e.key==='Enter')
 <header><p class="lbl">Quero ouvir em:</p>
 <div class="seg"><button id="bpt" class="on">🇧🇷 Português</button><button id="ben">🇺🇸 English</button></div></header>
 <div id="log"></div><div id="live"></div>
-<footer><button id="mic">🎤 Começar a ouvir</button><div id="st">Use fones. Sua fala no idioma escolhido não é traduzida.</div></footer>
+<footer><button id="mic">🎤 Começar a ouvir</button><div id="st">Use fones. Ao começar você deve ouvir “Pronto”.</div></footer>
 <script>
 const $=id=>document.getElementById(id);
 let target=localStorage.getItem('tgt')||'pt',want=false,rec=null,stableT=null,gen=0;
@@ -82,8 +82,7 @@ async function handle(text){
   const id=seq++,tg=target;
   try{
     const r=await translate(text,tg);
-    if(r.src===tg){el.classList.add('skip');el.lastChild.textContent='(sua fala, não traduzido)';q[id]=null}
-    else{el.lastChild.textContent=r.text;q[id]={t:r.text,l:tg}}
+    el.lastChild.textContent=r.text;q[id]={t:r.text,l:tg};
   }catch(e){el.lastChild.textContent='⚠ erro de rede';q[id]=null}
   q[id]=q[id]===undefined?null:q[id];
   while(next in q){const s=q[next];if(s)speak(s.t,s.l);delete q[next];next++}
@@ -122,7 +121,7 @@ function ui(){$('mic').classList.toggle('on',want);$('mic').textContent=want?'�
 $('mic').onclick=()=>{
   if(!SR){st('Este navegador não tem reconhecimento de voz. Use o Safari.');return}
   if(want){want=false;gen++;talking=0;clearTimeout(stableT);$('live').textContent='';speechSynthesis.cancel();try{rec.abort()}catch(e){}ui();return}
-  want=true;ui();speechSynthesis.speak(new SpeechSynthesisUtterance(''));begin();
+  want=true;ui();begin();speak(target==='pt'?'Pronto':'Ready',target); // teste de som e liberação da voz no iPhone
 };
 </script>
 </body>
