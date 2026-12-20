@@ -2,6 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
+<meta name="referrer" content="no-referrer">
 <title>Tradutor PT ⇄ EN</title>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -45,7 +46,7 @@ document.getElementById('pw').addEventListener('keydown',e=>{if(e.key==='Enter')
 <header><p class="lbl">Quero ouvir em:</p>
 <div class="seg"><button id="bpt" class="on">🇧🇷 Português</button><button id="ben">🇺🇸 English</button></div></header>
 <div id="log"></div><div id="live"></div>
-<footer><button id="mic">🎤 Começar a ouvir</button><div id="dbg" style="font:11px ui-monospace,monospace;color:#8b919c;white-space:pre;text-align:center"></div><div id="st">Use fones. Ao começar você deve ouvir “Pronto”. · versão 7</div></footer>
+<footer><button id="mic">🎤 Começar a ouvir</button><div id="dbg" style="font:11px ui-monospace,monospace;color:#8b919c;white-space:pre;text-align:center"></div><div id="st">Use fones. Ao começar você deve ouvir “Pronto”. · versão 8</div></footer>
 <script>
 const $=id=>document.getElementById(id);
 let target=localStorage.getItem('tgt')||'pt',want=false,rec=null,gen=0;
@@ -58,14 +59,24 @@ const st=s=>$('st').textContent=s;
 // o microfone fica sempre aberto: no iPhone, religar depois de uma frase o deixa sem devolver texto
 let talking=0;
 const hist=[],dbg=m=>{hist.push(new Date().toTimeString().slice(3,8)+' '+m);if(hist.length>8)hist.shift();$('dbg').textContent=hist.join('\n')};
+// a voz toca como áudio comum: com o microfone aberto, a voz do próprio iPhone fica muda
+const player=new Audio(),fila=[];
 function speak(text,lang){
-  const u=new SpeechSynthesisUtterance(text);u.lang=RL[lang];u.rate=1.1;
-  const v=speechSynthesis.getVoices().find(v=>v.lang.replace('_','-')===RL[lang]);if(v)u.voice=v;
-  let done=false,guard=null;
-  const end=()=>{if(done)return;done=true;clearTimeout(guard);talking=Math.max(0,talking-1);dbg('voz terminou')};
-  u.onend=end;u.onerror=end;talking++;dbg('voz vai falar');
-  guard=setTimeout(end,4000+text.length*120*talking); // o iOS às vezes não avisa que terminou
-  speechSynthesis.speak(u);
+  // o serviço de voz aceita até ~200 letras por pedido
+  for(const p of text.match(/\S[\s\S]{0,179}(?=\s|$)|\S+/g)||[])fila.push({p,lang});
+  if(!talking)tocar();
+}
+function tocar(){
+  const item=fila.shift();if(!item){talking=0;return}
+  talking=1;dbg('voz vai falar');
+  let done=false;
+  const end=()=>{if(done)return;done=true;clearTimeout(guard);dbg('voz terminou');tocar()};
+  const falha=e=>{if(done)return;dbg('áudio falhou: '+(e&&e.name||'erro'));
+    const u=new SpeechSynthesisUtterance(item.p);u.lang=RL[item.lang];u.onend=end;u.onerror=end;speechSynthesis.speak(u)};
+  const guard=setTimeout(end,5000+item.p.length*120); // caso o iPhone não avise que terminou
+  player.onended=end;player.onerror=falha;player.onplaying=()=>dbg('voz tocando');
+  player.src='https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl='+RL[item.lang]+'&q='+encodeURIComponent(item.p);
+  player.play().catch(falha);
 }
 // tradução pelo Google (sem chave): dois endereços, porque um deles bloqueia por excesso de pedidos (429)
 async function translate(text,tl){
@@ -113,7 +124,6 @@ function begin(){
     if(my!==gen)return;
     last=[];for(let i=0;i<e.results.length;i++)last.push(e.results[i][0].transcript);
     const fim=(talking?'(na voz) ':'')+'texto: '+last.join(' ').slice(-28);if(hist.length&&hist[hist.length-1].includes('texto: '))hist.pop();dbg(fim);
-    if(talking){used=last.slice();return} // não traduz a própria voz do tradutor
     const t=fresh();if(!t)return;
     $('live').textContent=t;clearTimeout(timer);
     if(e.results[e.results.length-1].isFinal)close();else timer=setTimeout(close,900);
@@ -127,7 +137,7 @@ function restart(){gen++;$('live').textContent='';try{rec&&rec.abort()}catch(e){
 function ui(){$('mic').classList.toggle('on',want);$('mic').textContent=want?'⏹ Ouvindo… (toque para parar)':'🎤 Começar a ouvir'}
 $('mic').onclick=()=>{
   if(!SR){st('Este navegador não tem reconhecimento de voz. Use o Safari.');return}
-  if(want){want=false;gen++;talking=0;$('live').textContent='';speechSynthesis.cancel();try{rec.abort()}catch(e){}ui();return}
+  if(want){want=false;gen++;talking=0;$('live').textContent='';fila.length=0;player.onended=player.onerror=null;player.pause();speechSynthesis.cancel();try{rec.abort()}catch(e){}ui();return}
   want=true;ui();begin();speak(target==='pt'?'Pronto':'Ready',target); // teste de som e liberação da voz no iPhone
 };
 </script>
