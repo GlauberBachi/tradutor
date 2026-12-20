@@ -45,7 +45,7 @@ document.getElementById('pw').addEventListener('keydown',e=>{if(e.key==='Enter')
 <header><p class="lbl">Quero ouvir em:</p>
 <div class="seg"><button id="bpt" class="on">🇧🇷 Português</button><button id="ben">🇺🇸 English</button></div></header>
 <div id="log"></div><div id="live"></div>
-<footer><button id="mic">🎤 Começar a ouvir</button><div id="dbg" style="font:11px ui-monospace,monospace;color:#8b919c;white-space:pre;text-align:center"></div><div id="st">Use fones. Ao começar você deve ouvir “Pronto”.</div></footer>
+<footer><button id="mic">🎤 Começar a ouvir</button><div id="dbg" style="font:11px ui-monospace,monospace;color:#8b919c;white-space:pre;text-align:center"></div><div id="st">Use fones. Ao começar você deve ouvir “Pronto”. · versão 5</div></footer>
 <script>
 const $=id=>document.getElementById(id);
 let target=localStorage.getItem('tgt')||'pt',want=false,rec=null,gen=0;
@@ -70,8 +70,13 @@ function speak(text,lang){
 // tradução: endpoint público do Google (sem chave); detecta o idioma de origem
 async function translate(text,tl){
   const url='https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl='+tl+'&dt=t&q='+encodeURIComponent(text);
-  const r=await fetch(url);const j=await r.json();
-  return {text:j[0].map(x=>x[0]).join(''),src:j[2]};
+  // o iPhone às vezes derruba o pedido enquanto usa o microfone: tenta 3 vezes
+  for(let n=1;;n++){
+    try{
+      const r=await fetch(url,{cache:'no-store'});if(!r.ok)throw new Error('HTTP '+r.status);
+      const j=await r.json();return {text:j[0].map(x=>x[0]).join(''),src:j[2]};
+    }catch(e){dbg('tradução falhou ('+n+'): '+e.message);if(n===3)throw e;await new Promise(f=>setTimeout(f,600*n))}
+  }
 }
 const q=[];let seq=0,next=0;
 async function handle(text){
