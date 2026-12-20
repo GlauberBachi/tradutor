@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Tradutor PT ⇄ EN</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<style>
+:root{color-scheme:dark;--bg:#0f1115;--card:#1a1d24;--fg:#f2f3f5;--mut:#8b919c;--acc:#4f8cff;--ok:#2ecc71}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px -apple-system,system-ui,sans-serif;height:100dvh;display:flex;flex-direction:column;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+header{padding:14px 16px 6px}
+.lbl{font-size:12px;color:var(--mut);margin:0 0 6px;text-align:center}
+.seg{display:flex;gap:8px}
+.seg button{flex:1;padding:16px 8px;font-size:18px;font-weight:700;border-radius:14px;border:2px solid #2b2f3a;background:var(--card);color:var(--fg)}
+.seg button.on{border-color:var(--acc);background:#1d2b4a}
+#log{flex:1;overflow-y:auto;padding:12px 16px;display:flex;flex-direction:column;gap:10px}
+.it{background:var(--card);border-radius:12px;padding:10px 12px}
+.src{font-size:13px;color:var(--mut)}
+.dst{font-size:20px;margin-top:4px;line-height:1.3}
+.skip .dst{opacity:.4;font-size:14px}
+#live{color:var(--mut);font-style:italic;padding:0 16px;min-height:22px}
+footer{padding:10px 16px 16px;display:flex;flex-direction:column;gap:8px}
+#mic{padding:20px;font-size:20px;font-weight:700;border:0;border-radius:18px;background:var(--acc);color:#fff}
+#mic.on{background:var(--ok)}
+#st{font-size:12px;color:var(--mut);text-align:center}
+</style>
+</head>
+<body>
+<div id="gate" style="position:fixed;inset:0;background:#0f1115;z-index:9;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px">
+<input id="pw" type="password" inputmode="numeric" placeholder="Senha" style="font-size:22px;padding:14px;border-radius:12px;border:1px solid #2b2f3a;background:#1a1d24;color:#f2f3f5;text-align:center;width:200px">
+<button id="pwb" style="font-size:18px;padding:12px 28px;border:0;border-radius:12px;background:#4f8cff;color:#fff">Entrar</button><div id="pwe" style="color:#e66"></div></div>
+<script>
+(async()=>{
+const H="95d2117ea3f16fb8400961c2a0288cbe049aa2244ce78e8dd39223ccca6c2469",S="tradutor-salt-v1",g=document.getElementById('gate');
+async function h(p){const k=await crypto.subtle.importKey('raw',new TextEncoder().encode(p),'PBKDF2',false,['deriveBits']);
+const b=await crypto.subtle.deriveBits({name:'PBKDF2',salt:new TextEncoder().encode(S),iterations:200000,hash:'SHA-256'},k,256);
+return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}
+async function go(p){if(await h(p)===H){localStorage.setItem('ok',H);g.remove()}else document.getElementById('pwe').textContent='Senha errada'}
+if(localStorage.getItem('ok')===H)g.remove();
+document.getElementById('pwb').onclick=()=>go(document.getElementById('pw').value);
+document.getElementById('pw').addEventListener('keydown',e=>{if(e.key==='Enter')go(e.target.value)});
+})();
+</script>
+<header><p class="lbl">Quero ouvir em:</p>
+<div class="seg"><button id="bpt" class="on">🇧🇷 Português</button><button id="ben">🇺🇸 English</button></div></header>
+<div id="log"></div><div id="live"></div>
+<footer><button id="mic">🎤 Começar a ouvir</button><div id="st">Use fones. Sua fala no idioma escolhido não é traduzida.</div></footer>
+<script>
+const $=id=>document.getElementById(id);
+let target=localStorage.getItem('tgt')||'pt',want=false,rec=null,stableT=null,lastInterim='',gen=0;
+const other=()=>target==='pt'?'en':'pt';
+const RL={pt:'pt-BR',en:'en-US'};
+function setTarget(t){target=t;$('bpt').classList.toggle('on',t==='pt');$('ben').classList.toggle('on',t==='en');localStorage.setItem('tgt',t);if(want){restart()}}
+setTarget(target);$('bpt').onclick=()=>setTarget('pt');$('ben').onclick=()=>setTarget('en');
+const st=s=>$('st').textContent=s;
+
+function speak(text,lang){
+  const u=new SpeechSynthesisUtterance(text);u.lang=RL[lang];u.rate=1.1;
+  const v=speechSynthesis.getVoices().find(v=>v.lang.replace('_','-')===RL[lang]);if(v)u.voice=v;
+  speechSynthesis.speak(u);
+}
+// tradução: endpoint público do Google (sem chave); detecta o idioma de origem
+async function translate(text,tl){
+  const url='https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl='+tl+'&dt=t&q='+encodeURIComponent(text);
+  const r=await fetch(url);const j=await r.json();
+  return {text:j[0].map(x=>x[0]).join(''),src:j[2]};
+}
+const q=[];let seq=0,next=0;
+async function handle(text){
+  text=text.trim();if(!text)return;
+  const el=document.createElement('div');el.className='it';
+  el.innerHTML='<div class="src"></div><div class="dst">…</div>';
+  el.firstChild.textContent=text;$('log').append(el);$('log').scrollTop=1e9;
+  const id=seq++,tg=target;
+  try{
+    const r=await translate(text,tg);
+    if(r.src===tg){el.classList.add('skip');el.lastChild.textContent='(sua fala, não traduzido)';q[id]=null}
+    else{el.lastChild.textContent=r.text;q[id]={t:r.text,l:tg}}
+  }catch(e){el.lastChild.textContent='⚠ erro de rede';q[id]=null}
+  q[id]=q[id]===undefined?null:q[id];
+  while(next in q){const s=q[next];if(s)speak(s.t,s.l);delete q[next];next++}
+}
+
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+function begin(){
+  if(!want)return;
+  const my=++gen;rec=new SR();rec.lang=RL[other()];rec.continuous=true;rec.interimResults=true;
+  rec.onresult=e=>{
+    let interim='';
+    for(let i=e.resultIndex;i<e.results.length;i++){
+      const r=e.results[i];
+      if(r.isFinal){clearTimeout(stableT);lastInterim='';$('live').textContent='';handle(r[0].transcript)}
+      else interim+=r[0].transcript;
+    }
+    if(interim){
+      $('live').textContent=interim;
+      if(interim!==lastInterim){lastInterim=interim;clearTimeout(stableT);
+        // fala parou por ~0,8 s: fecha a frase sem esperar o reconhecedor
+        stableT=setTimeout(()=>{if(my!==gen)return;const t=lastInterim;lastInterim='';$('live').textContent='';handle(t);try{rec.abort()}catch(e){}},800)}
+    }
+  };
+  rec.onerror=e=>{if(e.error==='not-allowed'||e.error==='service-not-allowed'){want=false;ui();st('Permita o microfone e o reconhecimento de voz nos Ajustes do iPhone.')}};
+  rec.onend=()=>{if(want&&my===gen)setTimeout(begin,150)};
+  try{rec.start()}catch(e){}
+}
+function restart(){gen++;try{rec&&rec.abort()}catch(e){}setTimeout(begin,200)}
+function ui(){$('mic').classList.toggle('on',want);$('mic').textContent=want?'⏹ Ouvindo… (toque para parar)':'🎤 Começar a ouvir'}
+$('mic').onclick=()=>{
+  if(!SR){st('Este navegador não tem reconhecimento de voz. Use o Safari.');return}
+  if(want){want=false;gen++;try{rec.abort()}catch(e){}ui();return}
+  want=true;ui();speechSynthesis.speak(new SpeechSynthesisUtterance(''));begin();
+};
+</script>
+</body>
+</html>
